@@ -1,0 +1,1197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THE HOLLOW — 3D Horror</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { overflow: hidden; background: #000; font-family: 'Courier New', monospace; color: #c9c4b8; }
+  #game-canvas { display: block; }
+
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    text-align: center; background: radial-gradient(ellipse at center, #0a0a0a 0%, #000 100%);
+  }
+  .hidden { display: none !important; }
+
+  #start-screen h1 {
+    font-size: clamp(3rem, 9vw, 7rem); letter-spacing: 0.35em; font-weight: bold;
+    color: #8b0000; text-shadow: 0 0 30px rgba(139,0,0,0.8), 0 0 80px rgba(139,0,0,0.4);
+    animation: pulse 3s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 0.85; } 50% { opacity: 1; } }
+  #start-screen p { margin-top: 1rem; max-width: 34em; line-height: 1.7; font-size: 0.95rem; color: #7a756a; }
+  #start-screen .controls { margin-top: 2rem; font-size: 0.85rem; color: #55503f; line-height: 2; }
+  #start-screen .controls b { color: #a89f88; }
+  #click-to-start {
+    margin-top: 2.5rem; padding: 0.9rem 3rem; border: 1px solid #8b0000; background: transparent;
+    color: #d44; font-family: inherit; font-size: 1.05rem; letter-spacing: 0.25em; cursor: pointer;
+    transition: all 0.25s;
+  }
+  #click-to-start:hover { background: #8b0000; color: #000; box-shadow: 0 0 40px rgba(139,0,0,0.6); }
+
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; display: none; }
+  #objective {
+    position: absolute; top: 18px; left: 18px; font-size: 0.95rem; letter-spacing: 0.12em;
+    color: #b3ac97; text-shadow: 0 0 8px #000; line-height: 1.8;
+  }
+  #fuse-counter { color: #e8c33a; }
+  #crosshair {
+    position: absolute; top: 50%; left: 50%; width: 4px; height: 4px; margin: -2px;
+    border-radius: 50%; background: rgba(200,195,180,0.5);
+  }
+  #vignette {
+    position: absolute; inset: 0;
+    background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.85) 100%);
+  }
+  #danger-vignette {
+    position: absolute; inset: 0; opacity: 0;
+    background: radial-gradient(ellipse at center, transparent 40%, rgba(90,0,0,0.75) 100%);
+    transition: opacity 0.4s;
+  }
+  #damage-flash { position: absolute; inset: 0; background: #4d0000; opacity: 0; }
+
+  #death-screen h1 {
+    font-size: clamp(3rem, 10vw, 8rem); color: #8b0000; letter-spacing: 0.4em;
+    text-shadow: 0 0 40px rgba(139,0,0,1); animation: shake 0.08s infinite;
+  }
+  @keyframes shake { 0%{transform:translate(1px,1px)} 25%{transform:translate(-1px,-1px)} 50%{transform:translate(-1px,1px)} 75%{transform:translate(1px,-1px)} 100%{transform:translate(1px,1px)} }
+  #death-screen p { margin-top: 1.5rem; color: #6b665c; letter-spacing: 0.15em; }
+  #death-screen button, #win-screen button {
+    margin-top: 2.5rem; padding: 0.9rem 3rem; border: 1px solid #666; background: transparent;
+    color: #aaa; font-family: inherit; font-size: 1rem; letter-spacing: 0.25em; cursor: pointer;
+  }
+  #death-screen button:hover, #win-screen button:hover { border-color: #fff; color: #fff; }
+
+  #win-screen h1 {
+    font-size: clamp(2.2rem, 7vw, 5rem); color: #b8b09a; letter-spacing: 0.35em;
+    text-shadow: 0 0 30px rgba(184,176,154,0.4);
+  }
+  #win-screen p { margin-top: 1.5rem; color: #6b665c; }
+
+  #jumpscare {
+    position: fixed; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; background: #000;
+  }
+  #jumpscare canvas { width: 100vmin; height: 100vmin; image-rendering: pixelated; animation: zoomin 0.9s forwards; }
+  @keyframes zoomin { from { transform: scale(0.4); filter: brightness(3);} to { transform: scale(1.6); filter: brightness(1);} }
+
+  #hint { position: absolute; bottom: 22px; left: 0; right: 0; text-align: center; font-size: 0.85rem;
+    color: #8a8474; text-shadow: 0 0 8px #000; letter-spacing: 0.15em; opacity: 0; transition: opacity 0.5s; }
+</style>
+</head>
+<body>
+
+<div id="start-screen" class="overlay">
+  <h1>THE HOLLOW</h1>
+  <p>The power is out in Blackreach Asylum. Six fuses are scattered through the halls.
+     Restore them all and escape through the exit door before IT finds you.
+     It hears you run. It smells your fear. Do not let it get close.</p>
+  <div class="controls">
+    <b>WASD</b> move &nbsp;·&nbsp; <b>MOUSE</b> look &nbsp;·&nbsp; <b>SHIFT</b> sprint (loud)<br>
+    <b>F</b> toggle flashlight &nbsp;·&nbsp; <b>E</b> interact
+  </div>
+  <button id="click-to-start">ENTER IF YOU DARE</button>
+</div>
+
+<div id="hud">
+  <div id="objective">FUSES RESTORED: <span id="fuse-counter">0 / 6</span><br><span id="objective-text">Find the fuse boxes hidden in the dark.</span></div>
+  <div id="vignette"></div>
+  <div id="danger-vignette"></div>
+  <div id="damage-flash"></div>
+  <div id="crosshair"></div>
+  <div id="hint"></div>
+</div>
+
+<div id="jumpscare"><canvas id="scare-face" width="512" height="512"></canvas></div>
+
+<div id="death-screen" class="overlay hidden">
+  <h1>YOU DIED</h1>
+  <p id="death-message">IT FOUND YOU.</p>
+  <button id="retry-button">TRY AGAIN</button>
+</div>
+
+<div id="win-screen" class="overlay hidden">
+  <h1>YOU ESCAPED</h1>
+  <p>You survived Blackreach Asylum... this time.</p>
+  <button id="play-again-button">PLAY AGAIN</button>
+</div>
+
+<script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script>
+(function () {
+'use strict';
+
+// ============ AUDIO ENGINE (fully procedural, no assets) ============
+const AudioEngine = {
+  ctx: null,
+  master: null,
+  droneNodes: [],
+  heartbeatTimer: 0,
+
+  init() {
+    if (this.ctx) return;
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = 0.8;
+    this.master.connect(this.ctx.destination);
+
+    // Low ominous drone
+    const drone = this.ctx.createGain();
+    drone.gain.value = 0.055;
+    drone.connect(this.master);
+    [38, 45.2, 57].forEach((f, i) => {
+      const o = this.ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.value = f;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.5 - i * 0.13;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass'; lp.frequency.value = 160;
+      o.connect(g); g.connect(lp); lp.connect(drone);
+      // slow wobble
+      const lfo = this.ctx.createOscillator();
+      lfo.frequency.value = 0.07 + i * 0.043;
+      const lfoG = this.ctx.createGain();
+      lfoG.gain.value = 3 + i * 2;
+      lfo.connect(lfoG); lfoG.connect(o.frequency);
+      lfo.start(); o.start();
+      this.droneNodes.push(o, lfo);
+    });
+  },
+
+  footstep(sprint) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 0.14, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2.4);
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = 300 + Math.random() * 250; bp.Q.value = 1.1;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(sprint ? 0.32 : 0.17, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
+    src.connect(bp); bp.connect(g); g.connect(this.master);
+    src.start(t);
+  },
+
+  pickup() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [520, 780, 1040].forEach((f, i) => {
+      const o = this.ctx.createOscillator();
+      o.type = 'sine'; o.frequency.value = f;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + i * 0.09);
+      g.gain.exponentialRampToValueAtTime(0.16, t + i * 0.09 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.09 + 0.5);
+      o.connect(g); g.connect(this.master);
+      o.start(t + i * 0.09); o.stop(t + i * 0.09 + 0.55);
+    });
+  },
+
+  heartbeat(intensity, dt) {
+    this.heartbeatTimer -= dt * (0.9 + intensity * 1.8);
+    if (this.heartbeatTimer <= 0 && intensity > 0.05) {
+      this.heartbeatTimer = 1.15 - intensity * 0.62;
+      const t = this.ctx.currentTime;
+      const thump = (offset, vol) => {
+        const o = this.ctx.createOscillator();
+        o.type = 'sine';
+        o.frequency.setValueAtTime(58, t + offset);
+        o.frequency.exponentialRampToValueAtTime(28, t + offset + 0.16);
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(vol * intensity, t + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, t + offset + 0.2);
+        o.connect(g); g.connect(this.master);
+        o.start(t + offset); o.stop(t + offset + 0.25);
+      };
+      thump(0, 0.5); thump(0.24, 0.36);
+    }
+  },
+
+  growl(volume) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(70 + Math.random() * 30, t);
+    o.frequency.exponentialRampToValueAtTime(42, t + 0.9);
+    const dist = this.ctx.createWaveShaper();
+    const curve = new Float32Array(256);
+    for (let i = 0; i < 256; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 4); }
+    dist.curve = curve;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = 420;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(volume, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 1.0);
+    o.connect(dist); dist.connect(lp); lp.connect(g); g.connect(this.master);
+    o.start(t); o.stop(t + 1.05);
+  },
+
+  scream() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let v = 0; v < 3; v++) {
+      const o = this.ctx.createOscillator();
+      o.type = v === 0 ? 'square' : 'sawtooth';
+      o.frequency.setValueAtTime(700 + v * 350 + Math.random() * 120, t);
+      o.frequency.exponentialRampToValueAtTime(180 + v * 90, t + 1.3);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, t);
+      g.gain.exponentialRampToValueAtTime(0.002, t + 1.35);
+      o.connect(g); g.connect(this.master);
+      o.start(t); o.stop(t + 1.4);
+    }
+    // noise burst
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 1.2, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 1.5);
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const g2 = this.ctx.createGain(); g2.gain.value = 0.3;
+    src.connect(g2); g2.connect(this.master); src.start(t);
+  },
+
+  whisper() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    const buf = this.ctx.createBuffer(1, this.ctx.sampleRate * 1.6, this.ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < d.length; i++) {
+      last = last * 0.985 + (Math.random() * 2 - 1) * 0.06;
+      d[i] = last * Math.min(1, i / (d.length * 0.2)) * Math.pow(1 - i / d.length, 0.6);
+    }
+    const src = this.ctx.createBufferSource(); src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = 1500 + Math.random() * 900; bp.Q.value = 2.5;
+    const panner = this.ctx.createStereoPanner ? this.ctx.createStereoPanner() : null;
+    const g = this.ctx.createGain(); g.gain.value = 0.5;
+    src.connect(bp);
+    if (panner) { panner.pan.value = Math.random() * 2 - 1; bp.connect(panner); panner.connect(g); }
+    else bp.connect(g);
+    g.connect(this.master); src.start(t);
+  },
+
+  doorUnlock() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [220, 165, 110].forEach((f, i) => {
+      const o = this.ctx.createOscillator();
+      o.type = 'triangle'; o.frequency.value = f;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.2, t + i * 0.18 + 0.03);
+      g.gain.exponentialRampToValueAtTime(0.001, t + i * 0.18 + 0.9);
+      o.connect(g); g.connect(this.master);
+      o.start(t + i * 0.18); o.stop(t + i * 0.18 + 1);
+    });
+  }
+};
+
+// ============ JUMPSCARE FACE RENDERER ============
+function drawScareFace(canvas) {
+  const c = canvas.getContext('2d');
+  const W = 512;
+  c.fillStyle = '#000'; c.fillRect(0, 0, W, W);
+  // pale distorted head
+  c.save();
+  c.translate(W/2, W/2 + 20);
+  const grd = c.createRadialGradient(0, -30, 30, 0, 0, 210);
+  grd.addColorStop(0, '#cfc6b4'); grd.addColorStop(0.72, '#8f8672'); grd.addColorStop(1, '#1a1712');
+  c.fillStyle = grd;
+  c.beginPath();
+  c.ellipse(0, 0, 150, 205, 0, 0, Math.PI*2);
+  c.fill();
+  // sunken black eye sockets with tiny white pupils
+  [-52, 52].forEach(x => {
+    c.fillStyle = '#000';
+    c.beginPath(); c.ellipse(x, -60, 42, 56, 0, 0, Math.PI*2); c.fill();
+    c.fillStyle = '#fff';
+    c.beginPath(); c.arc(x, -52, 6, 0, Math.PI*2); c.fill();
+  });
+  // gaping mouth
+  c.fillStyle = '#050202';
+  c.beginPath(); c.ellipse(0, 92, 46, 74, 0, 0, Math.PI*2); c.fill();
+  // crooked teeth
+  c.fillStyle = '#b0a68e';
+  for (let i = -3; i <= 3; i++) {
+    const tx = i * 13;
+    const th = 12 + Math.abs(Math.sin(i * 2.3)) * 14;
+    c.fillRect(tx - 4, 26, 8, th);
+  }
+  // scratches / cracks
+  c.strokeStyle = 'rgba(30,20,15,0.7)'; c.lineWidth = 2;
+  for (let s = 0; s < 14; s++) {
+    c.beginPath();
+    let x = (Math.random()-0.5)*260, y = (Math.random()-0.5)*360;
+    c.moveTo(x, y);
+    for (let k = 0; k < 4; k++) { x += (Math.random()-0.5)*70; y += (Math.random()-0.5)*70; c.lineTo(x, y); }
+    c.stroke();
+  }
+  c.restore();
+}
+
+// ============ GAME STATE ============
+const MAZE_W = 21, MAZE_H = 21, CELL = 6, WALL_H = 5;
+const TOTAL_FUSES = 6;
+
+let scene, camera, renderer, clock;
+let grid = [];                 // maze grid: true = wall
+let wallMeshes = [];
+let fuses = [];
+let monster = null;
+let exitDoor = null;
+let exitDoorPos = null;
+let flashlight, flashOn = true;
+let ambientLight;
+let gameStarted = false, gameOver = false, won = false;
+let fuseCount = 0;
+let monsterSpeedMult = 1;
+let elapsedPlayTime = 0;
+let hintTimeout = null;
+
+const player = {
+  pos: new THREE.Vector3(),
+  dir: new THREE.Vector2(0, -1),   // facing on xz
+  vel: new THREE.Vector3(),
+  height: 1.7,
+  radius: 0.45,
+  speed: 5.2,
+  sprintSpeed: 8.6,
+  bobPhase: 0,
+  stepDist: 0,
+  lastStepSprint: false
+};
+
+const keys = {};
+const mouse = { down: false };
+
+const $ = id => document.getElementById(id);
+
+// ============ MAZE GENERATION (recursive backtracker) ============
+function generateMaze(w, h) {
+  const g = Array.from({ length: h }, () => Array(w).fill(true));
+  function carve(cx, cy) {
+    g[cy][cx] = false;
+    const dirs = [[0,-2],[0,2],[-2,0],[2,0]].sort(() => Math.random() - 0.5);
+    for (const [dx, dy] of dirs) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx > 0 && ny > 0 && nx < w-1 && ny < h-1 && g[ny][nx]) {
+        g[cy + dy/2][cx + dx/2] = false;
+        carve(nx, ny);
+      }
+    }
+  }
+  carve(1, 1);
+  // knock a few extra walls to create loops (less dead-endy, more escape routes)
+  for (let i = 0; i < Math.floor(w*h*0.02); i++) {
+    const x = 1 + Math.floor(Math.random()*(w-2));
+    const y = 1 + Math.floor(Math.random()*(h-2));
+    if (g[y][x]) g[y][x] = false;
+  }
+  return g;
+}
+
+function cellToWorld(cx, cy) {
+  return new THREE.Vector3((cx - (MAZE_W-1)/2) * CELL, 0, (cy - (MAZE_H-1)/2) * CELL);
+}
+function worldToCell(x, z) {
+  return {
+    cx: Math.round(x / CELL + (MAZE_W-1)/2),
+    cy: Math.round(z / CELL + (MAZE_H-1)/2)
+  };
+}
+
+// BFS pathfinding over open cells
+function findPath(fromCell, toCell) {
+  const key = (x,y) => y*MAZE_W + x;
+  const prev = new Map();
+  const q = [[fromCell.cx, fromCell.cy]];
+  prev.set(key(fromCell.cx, fromCell.cy), null);
+  while (q.length) {
+    const [x, y] = q.shift();
+    if (x === toCell.cx && y === toCell.cy) {
+      const path = [];
+      let cur = [x, y];
+      while (cur) { path.push(cur); cur = prev.get(key(cur[0], cur[1])); }
+      return path.reverse();
+    }
+    for (const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = x+dx, ny = y+dy;
+      if (nx>=0 && ny>=0 && nx<MAZE_W && ny<MAZE_H && !grid[ny][nx] && !prev.has(key(nx,ny))) {
+        prev.set(key(nx,ny), [x,y]);
+        q.push([nx, ny]);
+      }
+    }
+  }
+  return null;
+}
+
+function hasLineOfSight(a, b) {
+  const steps = Math.ceil(a.distanceTo(b) / 1.0);
+  const dirv = b.clone().sub(a).normalize();
+  for (let i = 1; i <= steps; i++) {
+    const p = a.clone().addScaledVector(dirv, i * 1.0);
+    const cell = worldToCell(p.x, p.z);
+    if (cell.cx < 0 || cell.cy < 0 || cell.cx >= MAZE_W || cell.cy >= MAZE_H) return false;
+    if (grid[cell.cy][cell.cx]) {
+      // allow if very close to boundary between cells (doorway pass)
+      const wx = Math.abs(p.x - cellToWorld(cell.cx, cell.cy).x);
+      const wz = Math.abs(p.z - cellToWorld(cell.cx, cell.cy).z);
+      const halfWall = CELL/2 - 0.6;
+      if (wx > halfWall && wz > halfWall) return false;
+      if (wx > halfWall && Math.abs(dirv.x) > 0.9) return false;
+      if (wz > halfWall && Math.abs(dirv.z) > 0.9) return false;
+    }
+  }
+  return true;
+}
+
+// ============ SCENE BUILD ============
+function initRenderer() {
+  camera = new THREE.PerspectiveCamera(72, window.innerWidth/window.innerHeight, 0.1, 200);
+  renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.domElement.id = 'game-canvas';
+  document.body.insertBefore(renderer.domElement, document.body.firstChild);
+  clock = new THREE.Clock();
+}
+
+function buildWorld() {
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x010102);
+  scene.fog = new THREE.FogExp2(0x010102, 0.055);
+
+  ambientLight = new THREE.AmbientLight(0x1a1a24, 0.55);
+  scene.add(ambientLight);
+
+  flashlight = new THREE.SpotLight(0xfff2d0, 1.5, 34, Math.PI/6.5, 0.42, 1.4);
+  flashlight.castShadow = false;
+  scene.add(flashlight.target);
+  scene.add(flashlight);
+
+  grid = generateMaze(MAZE_W, MAZE_H);
+
+  // Materials
+  const wallTexCanvas = makeConcreteTexture();
+  const wallMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(wallTexCanvas), roughness: 0.94, metalness: 0.02 });
+  const floorMat = new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(makeFloorTexture()), roughness: 0.98 });
+  const ceilMat = new THREE.MeshStandardMaterial({ color: 0x14120f, roughness: 1 });
+
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(MAZE_W*CELL, MAZE_H*CELL),
+    floorMat
+  );
+  floor.rotation.x = -Math.PI/2;
+  scene.add(floor);
+
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(MAZE_W*CELL, MAZE_H*CELL), ceilMat);
+  ceil.rotation.x = Math.PI/2;
+  ceil.position.y = WALL_H;
+  scene.add(ceil);
+
+  // Build walls (one merged geometry per orientation for perf)
+  const boxGeo = new THREE.BoxGeometry(CELL, WALL_H, CELL);
+  const inst = new THREE.InstancedMesh(boxGeo, wallMat, MAZE_W*MAZE_H);
+  const dummy = new THREE.Object3D();
+  let count = 0;
+  for (let cy = 0; cy < MAZE_H; cy++) {
+    for (let cx = 0; cx < MAZE_W; cx++) {
+      if (!grid[cy][cx]) continue;
+      const p = cellToWorld(cx, cy);
+      dummy.position.set(p.x, WALL_H/2, p.z);
+      dummy.updateMatrix();
+      inst.setMatrixAt(count++, dummy.matrix);
+    }
+  }
+  inst.count = count;
+  scene.add(inst);
+
+  placeEntities();
+  spawnMonster();
+  setupExitDoor();
+  attachCustomModels();
+}
+
+// ============ CUSTOM MODEL LOADING (assets/*.glb) ============
+function tryLoadGlb(url, onLoaded) {
+  if (!window.THREE || !THREE.GLTFLoader) return;
+  new THREE.GLTFLoader().load(
+    url,
+    gltf => { try { onLoaded(gltf); } catch (err) { console.warn('Custom model error:', err); } },
+    undefined,
+    () => {} // missing file -> keep built-in model
+  );
+}
+
+function normalizeModel(model, targetHeight) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(targetHeight / Math.max(size.y, 0.0001));
+  box.setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.set(-center.x, -box.min.y, -center.z);
+  return box;
+}
+
+// Drop a file at assets/monster.glb to replace the creature.
+// Model should face +Z. Animations are detected by clip name:
+// anything containing "walk" (used while it stalks), "run"/"sprint"
+// (used while it hunts you), "attack"/"hit"/"slash" (played when it catches
+// you), "idle" as fallback. Works with Mixamo/Rigify naming out of the box.
+function attachCustomModels() {
+  tryLoadGlb('assets/monster.glb', gltf => {
+    if (!monster) return;
+    const model = gltf.scene;
+    normalizeModel(model, 2.2);
+    const parts = monster.group.userData.parts;
+    Object.values(parts).forEach(p => { p.visible = false; });
+    monster.group.add(model);
+    monster.anim = setupMonsterAnimations(gltf, model);
+    console.log('Custom monster model loaded from assets/monster.glb');
+  });
+
+  tryLoadGlb('assets/fuse.glb', gltf => {
+    const tmpl = gltf.scene;
+    normalizeModel(tmpl, 0.55);
+    tmpl.position.y += 0.28;
+    fuses.forEach(f => {
+      for (let i = f.children.length - 1; i >= 0; i--) {
+        if (!f.children[i].isLight) f.remove(f.children[i]);
+      }
+      f.add(tmpl.clone());
+    });
+    console.log('Custom fuse model loaded from assets/fuse.glb');
+  });
+}
+
+function setupMonsterAnimations(gltf, model) {
+  if (!gltf.animations || !gltf.animations.length) return null;
+  const mixer = new THREE.AnimationMixer(model);
+  const find = (...names) => gltf.animations.find(c => {
+    const n = c.name.toLowerCase();
+    return names.some(x => n.includes(x));
+  });
+  const clips = {
+    idle: find('idle', 'breath'),
+    walk: find('walk', 'stalking', 'sneak', 'creep') || gltf.animations[0],
+    run: find('run', 'sprint', 'chase', 'fast'),
+    attack: find('attack', 'hit', 'slash', 'strike', 'bite'),
+    search: find('search', 'look', 'inspect', 'scan', 'prowl'),
+    scream: find('scream', 'roar', 'growl', 'taunt', 'shout', 'yell')
+  };
+  const actions = {};
+  let current = null;
+  Object.entries(clips).forEach(([key, clip]) => {
+    if (!clip) return;
+    const action = mixer.clipAction(clip);
+    actions[key] = action;
+    if (!current && key !== 'attack') {
+      action.play();
+      current = key;
+    }
+  });
+  return current ? { mixer, actions, current } : null;
+}
+
+function setMonsterAnim(name, opts = {}) {
+  const anim = monster && monster.anim;
+  if (!anim || !anim.actions[name] || anim.current === name) return;
+  const next = anim.actions[name];
+  const prev = anim.actions[anim.current];
+  next.reset();
+  if (opts.once) {
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = false;
+  }
+  if (prev) next.crossFadeFrom(prev, 0.25, false);
+  else next.fadeIn(0.25);
+  next.play();
+  anim.current = name;
+  if (opts.once) {
+    const dur = next.getClip().duration / (next.timeScale || 1);
+    anim.oneShotUntil = performance.now() / 1000 + dur;
+    anim.resumeTo = opts.resumeTo || (monster.state === 'hunt' ? 'run' : 'walk');
+  }
+}
+
+function updateMonsterAnim(dt) {
+  const anim = monster && monster.anim;
+  if (!anim) return;
+  anim.mixer.update(dt);
+  if (anim.oneShotUntil && performance.now() / 1000 > anim.oneShotUntil) {
+    anim.oneShotUntil = 0;
+    setMonsterAnim(anim.resumeTo || 'walk');
+  }
+}
+
+function makeConcreteTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#3d3a33'; c.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 9000; i++) {
+    const v = Math.floor(Math.random()*40);
+    c.fillStyle = `rgba(${30+v},${28+v},${22+v},0.5)`;
+    c.fillRect(Math.random()*256, Math.random()*256, 2, 2);
+  }
+  // grime streaks
+  for (let i = 0; i < 30; i++) {
+    c.strokeStyle = `rgba(15,13,10,${0.1+Math.random()*0.2})`;
+    c.lineWidth = 1 + Math.random()*4;
+    const x = Math.random()*256;
+    c.beginPath(); c.moveTo(x, 0); c.lineTo(x + (Math.random()-0.5)*30, 256); c.stroke();
+  }
+  // cracks
+  c.strokeStyle = 'rgba(12,10,8,0.6)';
+  for (let i = 0; i < 10; i++) {
+    c.beginPath();
+    let x = Math.random()*256, y = Math.random()*256;
+    c.moveTo(x, y);
+    for (let k=0;k<5;k++){ x += (Math.random()-0.5)*60; y += (Math.random()-0.5)*60; c.lineTo(x,y); }
+    c.stroke();
+  }
+  return cv;
+}
+
+function makeFloorTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#2b2925'; c.fillRect(0, 0, 256, 256);
+  // tiles
+  c.strokeStyle = '#191713'; c.lineWidth = 3;
+  for (let i = 0; i <= 4; i++) {
+    c.beginPath(); c.moveTo(i*64, 0); c.lineTo(i*64, 256); c.stroke();
+    c.beginPath(); c.moveTo(0, i*64); c.lineTo(256, i*64); c.stroke();
+  }
+  for (let i = 0; i < 6000; i++) {
+    const v = Math.floor(Math.random()*30);
+    c.fillStyle = `rgba(${22+v},${20+v},${18+v},0.5)`;
+    c.fillRect(Math.random()*256, Math.random()*256, 2, 2);
+  }
+  // blood stains
+  for (let i = 0; i < 4; i++) {
+    const x = Math.random()*256, y = Math.random()*256;
+    const rg = c.createRadialGradient(x, y, 2, x, y, 18+Math.random()*22);
+    rg.addColorStop(0, 'rgba(80,8,8,0.55)'); rg.addColorStop(1, 'rgba(80,8,8,0)');
+    c.fillStyle = rg;
+    c.beginPath(); c.arc(x, y, 40, 0, Math.PI*2); c.fill();
+  }
+  return cv;
+}
+
+function placeEntities() {
+  // collect open cells with their openness count
+  const open = [];
+  for (let cy = 1; cy < MAZE_H-1; cy++)
+    for (let cx = 1; cx < MAZE_W-1; cx++)
+      if (!grid[cy][cx]) open.push({cx, cy});
+
+  const shuffle = a => a.sort(() => Math.random()-0.5);
+  shuffle(open);
+
+  // player starts at first open cell near (1,1)
+  const start = open.find(c => c.cx <= 3 && c.cy <= 3) || open[0];
+  const sp = cellToWorld(start.cx, start.cy);
+  player.pos.set(sp.x, player.height, sp.z);
+
+  // exit at far corner
+  const far = open.reduce((best, c) =>
+    (c.cx + c.cy) > (best.cx + best.cy) ? c : best, open[0]);
+  exitDoorPos = cellToWorld(far.cx, far.cy);
+
+  // fuses spread across the map, away from start
+  const chosen = [];
+  for (const c of open) {
+    if (chosen.length >= TOTAL_FUSES) break;
+    const dStart = Math.hypot(c.cx - start.cx, c.cy - start.cy);
+    const dOthers = chosen.every(o => Math.hypot(c.cx-o.cx, c.cy-o.cy) > 4);
+    if (dStart > 5 && dOthers) chosen.push(c);
+  }
+  let gi = 0;
+  while (chosen.length < TOTAL_FUSES && gi < open.length) {
+    const c = open[gi++];
+    if (!chosen.includes(c)) chosen.push(c);
+  }
+
+  const fuseGeoBody = new THREE.CylinderGeometry(0.12, 0.12, 0.5, 10);
+  const fuseGeoCap = new THREE.CylinderGeometry(0.17, 0.17, 0.1, 10);
+  const fuseMat = new THREE.MeshStandardMaterial({ color: 0xd8b93a, emissive: 0xaa7d00, emissiveIntensity: 0.9, roughness: 0.4 });
+
+  chosen.forEach((cell, idx) => {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(fuseGeoBody, fuseMat);
+    const capA = new THREE.Mesh(fuseGeoCap, fuseMat); capA.position.y = 0.28;
+    const capB = new THREE.Mesh(fuseGeoCap, fuseMat); capB.position.y = -0.28;
+    g.add(body, capA, capB);
+    const light = new THREE.PointLight(0xffcf4d, 0.9, 7);
+    light.position.y = 0.4;
+    g.add(light);
+    const p = cellToWorld(cell.cx, cell.cy);
+    g.position.set(p.x + (Math.random()-0.5)*1.6, 1.1, p.z + (Math.random()-0.5)*1.6);
+    g.userData.baseY = g.position.y;
+    g.userData.idx = idx;
+    scene.add(g);
+    fuses.push(g);
+  });
+}
+
+function setupExitDoor() {
+  const doorGroup = new THREE.Group();
+  const frameMat = new THREE.MeshStandardMaterial({ color: 0x4a3826, roughness: 0.8 });
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x2e2013, roughness: 0.75 });
+  const panel = new THREE.Mesh(new THREE.BoxGeometry(3.2, 4.4, 0.3), doorMat);
+  const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.5, 0.5), frameMat);
+  lintel.position.y = 2.45;
+  const sign = new THREE.PointLight(0xff2222, 1.1, 9);
+  sign.position.set(0, 3, 0.6);
+  const signBulb = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xff3333 })
+  );
+  signBulb.position.copy(sign.position);
+  doorGroup.add(panel, lintel, sign, signBulb);
+  doorGroup.position.set(exitDoorPos.x, 2.2, exitDoorPos.z);
+  scene.add(doorGroup);
+  exitDoor = doorGroup;
+}
+
+function spawnMonster() {
+  const g = new THREE.Group();
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xb9ae97, roughness: 0.9 });
+  const clothMat = new THREE.MeshStandardMaterial({ color: 0x11100e, roughness: 1 });
+
+  // torso — gaunt
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.42, 1.15, 8), clothMat);
+  torso.position.y = 1.25;
+
+  // head — pale elongated
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), skinMat);
+  head.scale.set(0.85, 1.25, 0.9);
+  head.position.y = 2.05;
+
+  // eyes — faint glow so you can see it coming in the dark
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffddaa });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 6, 6), eyeMat);
+  eyeL.position.set(-0.09, 2.12, -0.21);
+  const eyeR = eyeL.clone(); eyeR.position.x = 0.09;
+
+  // long arms
+  const armGeo = new THREE.CylinderGeometry(0.05, 0.07, 1.35, 6);
+  const armL = new THREE.Mesh(armGeo, skinMat);
+  armL.position.set(-0.42, 1.15, 0);
+  const armR = new THREE.Mesh(armGeo, skinMat);
+  armR.position.set(0.42, 1.15, 0);
+
+  // legs
+  const legGeo = new THREE.CylinderGeometry(0.07, 0.05, 1.0, 6);
+  const legL = new THREE.Mesh(legGeo, clothMat); legL.position.set(-0.14, 0.5, 0);
+  const legR = new THREE.Mesh(legGeo, clothMat); legR.position.set(0.14, 0.5, 0);
+
+  g.add(torso, head, eyeL, eyeR, armL, armR, legL, legR);
+  g.userData.parts = { armL, armR, legL, legR, head };
+
+  // pick a spawn far from the player
+  let best = null, bestD = -1;
+  for (let cy = 1; cy < MAZE_H-1; cy++) for (let cx = 1; cx < MAZE_W-1; cx++) {
+    if (grid[cy][cx]) continue;
+    const p = cellToWorld(cx, cy);
+    const d = p.distanceTo(player.pos);
+    if (d > bestD) { bestD = d; best = p; }
+  }
+  g.position.set(best.x, 0, best.z);
+  scene.add(g);
+  monster = {
+    group: g,
+    pos: new THREE.Vector3(best.x, 0, best.z),
+    path: [],
+    repathTimer: 0,
+    state: 'stalk',        // stalk | hunt
+    speedBase: 3.4,
+    animPhase: 0,
+    growlTimer: 8,
+    anim: null,
+    lastSeenPlayerPos: new THREE.Vector3()
+  };
+}
+
+// ============ INPUT ============
+document.addEventListener('keydown', e => {
+  keys[e.code] = true;
+  if (e.code === 'KeyF' && gameStarted && !gameOver) toggleFlashlight();
+});
+document.addEventListener('keyup', e => keys[e.code] = false);
+document.addEventListener('mousemove', e => {
+  if (!gameStarted || gameOver || document.pointerLockElement !== renderer.domElement) return;
+  rotateYaw(e.movementX * 0.0021);
+  pitch -= e.movementY * 0.0021;
+  pitch = Math.max(-Math.PI/2.2, Math.min(Math.PI/2.2, pitch));
+});
+
+let yaw = 0, pitch = 0;
+function rotateYaw(delta) {
+  yaw -= delta;
+}
+
+function toggleFlashlight() {
+  flashOn = !flashOn;
+  AudioEngine.whisper();
+}
+
+// ============ MOVEMENT & COLLISION ============
+function collideMove(pos, dx, dz) {
+  const r = player.radius;
+  const tryX = pos.x + dx;
+  const tryZ = pos.z + dz;
+  // axis-separated collision against wall cells
+  if (!circleHitsWall(tryX, pos.z, r)) pos.x = tryX;
+  if (!circleHitsWall(pos.x, tryZ, r)) pos.z = tryZ;
+}
+
+function circleHitsWall(x, z, r) {
+  const minCx = Math.round((x - r)/CELL + (MAZE_W-1)/2) - 1;
+  const maxCx = Math.round((x + r)/CELL + (MAZE_W-1)/2) + 1;
+  const minCy = Math.round((z - r)/CELL + (MAZE_H-1)/2) - 1;
+  const maxCy = Math.round((z + r)/CELL + (MAZE_H-1)/2) + 1;
+  for (let cy = minCy; cy <= maxCy; cy++) {
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      if (cx<0||cy<0||cx>=MAZE_W||cy>=MAZE_H) continue;
+      if (!grid[cy][cx]) continue;
+      const c = cellToWorld(cx, cy);
+      const nearestX = Math.max(c.x - CELL/2, Math.min(x, c.x + CELL/2));
+      const nearestZ = Math.max(c.z - CELL/2, Math.min(z, c.z + CELL/2));
+      if ((x-nearestX)*(x-nearestX) + (z-nearestZ)*(z-nearestZ) < r*r) return true;
+    }
+  }
+  return false;
+}
+
+// ============ GAME LOOP ============
+function animate() {
+  requestAnimationFrame(animate);
+  const dt = Math.min(clock.getDelta(), 0.06);
+
+  if (gameStarted && !gameOver && !won) updateGame(dt);
+  else if (monster && gameOver) idleMonster(dt);
+
+  renderer.render(scene, camera);
+}
+
+function updateGame(dt) {
+  elapsedPlayTime += dt;
+  monsterSpeedMult = 1 + Math.min(elapsedPlayTime / 240, 0.5); // ramps up over 4 minutes
+
+  updatePlayer(dt);
+  updateFlashlight(dt);
+  updateMonster(dt);
+  updateFuses(dt);
+  checkExit(dt);
+
+  // danger vignette + heartbeat from proximity
+  const dist = player.pos.distanceTo(monster.pos);
+  const intensity = Math.max(0, 1 - dist / 22);
+  $('danger-vignette').style.opacity = (intensity * 0.95).toFixed(2);
+  if (AudioEngine.ctx) AudioEngine.heartbeat(intensity, dt);
+}
+
+function updatePlayer(dt) {
+  const forward = new THREE.Vector2(-Math.sin(yaw), -Math.cos(yaw));
+  const right = new THREE.Vector2(forward.y, -forward.x);
+  let mx = 0, mz = 0;
+  if (keys['KeyW']) { mx += forward.x; mz += forward.y; }
+  if (keys['KeyS']) { mx -= forward.x; mz -= forward.y; }
+  if (keys['KeyD']) { mx += right.x; mz += right.y; }
+  if (keys['KeyA']) { mx -= right.x; mz -= right.y; }
+
+  const moving = mx !== 0 || mz !== 0;
+  const sprinting = !!keys['ShiftLeft'] && moving;
+  const speed = sprinting ? player.sprintSpeed : player.speed;
+  if (moving) {
+    const len = Math.hypot(mx, mz);
+    collideMove(player.pos, (mx/len) * speed * dt, (mz/len) * speed * dt);
+    // head bob + footsteps
+    player.bobPhase += dt * (sprinting ? 11 : 7.2);
+    player.stepDist += speed * dt;
+    const strideLen = sprinting ? 2.4 : 2.0;
+    if (player.stepDist > strideLen) {
+      player.stepDist = 0;
+      AudioEngine.footstep(sprinting);
+      // sprinting makes noise the monster can hear
+      if (sprinting && monster.state === 'stalk') {
+        monster.lastSeenPlayerPos.copy(player.pos);
+        monster.repathTimer = 0;
+      }
+    }
+  } else {
+    player.bobPhase *= 0.9;
+  }
+
+  camera.position.set(
+    player.pos.x,
+    player.height + Math.sin(player.bobPhase) * 0.05,
+    player.pos.z
+  );
+  camera.rotation.order = 'YXZ';
+  camera.rotation.y = yaw;
+  camera.rotation.x = pitch;
+}
+
+function updateFlashlight(dt) {
+  flashlight.visible = flashOn;
+  if (!flashOn) return;
+  // flicker — worse when the monster is close
+  const dist = player.pos.distanceTo(monster.pos);
+  const fear = Math.max(0, 1 - dist / 14);
+  const flickerChance = 0.02 + fear * 0.12;
+  flashlight.intensity = Math.random() < flickerChance
+    ? 0.25 + Math.random()*0.5
+    : 1.45 + Math.sin(clock.elapsedTime*30) * 0.05 * fear;
+
+  const dir = new THREE.Vector3(0, 0, -1).applyEuler(camera.rotation);
+  flashlight.position.copy(camera.position).addScaledVector(dir, 0.3);
+  flashlight.position.y -= 0.25;
+  flashlight.target.position.copy(camera.position).addScaledVector(dir, 12);
+}
+
+function updateMonster(dt) {
+  const m = monster;
+  updateMonsterAnim(dt);
+  const distToPlayer = player.pos.distanceTo(m.pos);
+
+  m.repathTimer -= dt;
+  m.growlTimer -= dt;
+
+  const seesPlayer = hasLineOfSight(m.pos, player.pos) && distToPlayer < 26;
+  if (seesPlayer) {
+    if (m.state !== 'hunt') {
+      m.state = 'hunt';
+      setMonsterAnim('run');
+      AudioEngine.growl(0.35);
+      showHint('IT SEES YOU — RUN.');
+    }
+    m.lastSeenPlayerPos.copy(player.pos);
+  } else if (m.state === 'hunt' && m.pos.distanceTo(m.lastSeenPlayerPos) < 2) {
+    m.state = 'stalk';
+    // lost you — search around, then go back to walking
+    if (m.anim && m.anim.actions.search) setMonsterAnim('search', { once: true, resumeTo: 'walk' });
+    else setMonsterAnim('walk');
+  }
+
+  // repath
+  if (m.repathTimer <= 0) {
+    m.repathTimer = m.state === 'hunt' ? 0.5 : 1.6;
+    const target = m.state === 'hunt' ? m.lastSeenPlayerPos : player.pos;
+    const fromCell = worldToCell(m.pos.x, m.pos.z);
+    const toCell = worldToCell(target.x, target.z);
+    const path = findPath(fromCell, toCell);
+    if (path && path.length > 1) m.path = path.slice(1);
+  }
+
+  // move along path
+  let speed = m.speedBase * monsterSpeedMult * (m.state === 'hunt' ? 1.55 : 0.85);
+  if (m.path.length) {
+    const nextCell = m.path[0];
+    const wp = cellToWorld(nextCell[0], nextCell[1]);
+    const dirv = new THREE.Vector3(wp.x - m.pos.x, 0, wp.z - m.pos.z);
+    const d = dirv.length();
+    if (d < 0.35) {
+      m.path.shift();
+    } else {
+      dirv.normalize();
+      m.pos.addScaledVector(dirv, speed * dt);
+      m.group.rotation.y = Math.atan2(dirv.x, dirv.z);
+    }
+  } else if (m.state === 'hunt') {
+    // direct pursuit when close
+    const dirv = new THREE.Vector3(player.pos.x - m.pos.x, 0, player.pos.z - m.pos.z);
+    if (dirv.length() > 0.01) {
+      dirv.normalize();
+      m.pos.addScaledVector(dirv, speed * dt);
+      m.group.rotation.y = Math.atan2(dirv.x, dirv.z);
+    }
+  }
+
+  m.group.position.copy(m.pos);
+
+  // limb animation
+  m.animPhase += dt * speed * 2.4;
+  const sw = Math.sin(m.animPhase) * 0.55;
+  const parts = m.group.userData.parts;
+  parts.armL.rotation.x = sw; parts.armR.rotation.x = -sw;
+  parts.legL.rotation.x = -sw; parts.legR.rotation.x = sw;
+  parts.head.rotation.z = Math.sin(m.animPhase * 0.5) * 0.15;
+
+  // random growls / whispers
+  if (m.growlTimer <= 0) {
+    m.growlTimer = 6 + Math.random() * 10;
+    const vol = Math.max(0.04, 0.4 - distToPlayer / 60);
+    AudioEngine.growl(vol);
+    if (Math.random() < 0.4) setTimeout(() => AudioEngine.whisper(), 800);
+    // occasional taunting roar while it prowls
+    if (m.state === 'stalk' && m.anim && m.anim.actions.scream && !m.anim.oneShotUntil && Math.random() < 0.45)
+      setMonsterAnim('scream', { once: true, resumeTo: 'walk' });
+  }
+
+  // catch!
+  if (distToPlayer < 1.15) killPlayer();
+}
+
+function idleMonster(dt) {
+  // subtle sway on death screen behind overlay
+  updateMonsterAnim(dt);
+  monster.group.userData.parts.head.rotation.z = Math.sin(performance.now()/300)*0.2;
+}
+
+function updateFuses(dt) {
+  for (const f of fuses) {
+    if (f.userData.collected) continue;
+    f.position.y = f.userData.baseY + Math.sin(clock.elapsedTime * 2 + f.userData.idx) * 0.12;
+    f.rotation.y += dt * 1.4;
+    if (f.position.distanceTo(player.pos) < 1.5) collectFuse(f);
+  }
+}
+
+function collectFuse(f) {
+  f.userData.collected = true;
+  scene.remove(f);
+  fuseCount++;
+  AudioEngine.pickup();
+  $('fuse-counter').textContent = `${fuseCount} / ${TOTAL_FUSES}`;
+  if (fuseCount >= TOTAL_FUSES) {
+    $('objective-text').textContent = 'All fuses restored! Find the RED EXIT DOOR.';
+    AudioEngine.doorUnlock();
+    showHint('You hear a heavy lock release somewhere in the asylum...');
+    // make exit light brighter as a beacon
+    exitDoor.children[2].intensity = 2.4;
+    // enrage the monster
+    monster.speedBase = 4.1;
+    AudioEngine.growl(0.5);
+  } else {
+    $('objective-text').textContent = `Find the remaining ${TOTAL_FUSES - fuseCount} fuse boxes.`;
+  }
+}
+
+function checkExit() {
+  if (fuseCount < TOTAL_FUSES) {
+    if (player.pos.distanceTo(exitDoorPos) < 3.5)
+      showHint('The door is sealed. It needs all six fuses.');
+    return;
+  }
+  if (player.pos.distanceTo(exitDoorPos) < 2.6) winGame();
+}
+
+let lastHint = '';
+function showHint(text) {
+  if (text === lastHint && hintTimeout) return;
+  lastHint = text;
+  const el = $('hint');
+  el.textContent = text;
+  el.style.opacity = 1;
+  clearTimeout(hintTimeout);
+  hintTimeout = setTimeout(() => { el.style.opacity = 0; }, 2800);
+}
+
+// ============ END STATES ============
+function killPlayer() {
+  if (gameOver || won) return;
+  gameOver = true;
+  setMonsterAnim('attack', { once: true, resumeTo: 'walk' });
+  AudioEngine.scream();
+  document.exitPointerLock();
+
+  const js = $('jumpscare');
+  drawScareFace($('scare-face'));
+  js.style.display = 'flex';
+
+  setTimeout(() => {
+    js.style.display = 'none';
+    $('hud').style.display = 'none';
+    $('death-message').textContent =
+      ['IT FOUND YOU.', 'YOU SHOULD NOT HAVE COME HERE.', 'BLACKREACH KEEPS ITS GUESTS.'][Math.floor(Math.random()*3)];
+    $('death-screen').classList.remove('hidden');
+  }, 1300);
+}
+
+function winGame() {
+  if (won || gameOver) return;
+  won = true;
+  document.exitPointerLock();
+  $('hud').style.display = 'none';
+  $('win-screen').classList.remove('hidden');
+  AudioEngine.doorUnlock();
+}
+
+function resetGame() {
+  // full rebuild
+  while (scene.children.length) scene.remove(scene.children[0]);
+  fuses = [];
+  monster = null;
+  fuseCount = 0;
+  elapsedPlayTime = 0;
+  gameOver = false; won = false;
+  flashOn = true;
+  yaw = 0; pitch = 0;
+  lastHint = '';
+  $('fuse-counter').textContent = `0 / ${TOTAL_FUSES}`;
+  $('objective-text').textContent = 'Find the fuse boxes hidden in the dark.';
+  $('danger-vignette').style.opacity = 0;
+  buildWorld();
+}
+
+// ============ FLOW ============
+$('click-to-start').addEventListener('click', () => {
+  AudioEngine.init();
+  AudioEngine.ctx.resume();
+  $('start-screen').classList.add('hidden');
+  beginRun();
+});
+
+$('retry-button').addEventListener('click', () => {
+  $('death-screen').classList.add('hidden');
+  resetGame();
+  beginRun();
+});
+
+$('play-again-button').addEventListener('click', () => {
+  $('win-screen').classList.add('hidden');
+  resetGame();
+  beginRun();
+});
+
+function beginRun() {
+  $('hud').style.display = 'block';
+  gameStarted = true;
+  renderer.domElement.requestPointerLock();
+  showHint('Move quietly. It is already awake.');
+}
+
+document.addEventListener('pointerlockchange', () => {
+  if (document.pointerLockElement !== renderer.domElement && gameStarted && !gameOver && !won) {
+    showHint('Click the screen to resume.');
+  }
+});
+window.addEventListener('resize', () => {
+  if (!renderer) return;
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+initRenderer();
+buildWorld();
+animate();
+
+})();
+</script>
+</body>
+</html>
