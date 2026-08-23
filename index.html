@@ -543,7 +543,10 @@ function normalizeModel(model, targetHeight) {
 }
 
 // Drop a file at assets/monster.glb to replace the creature.
-// Model should face +Z. If it has an animation, the first clip plays automatically.
+// Model should face +Z. Animations are detected by clip name:
+// anything containing "walk" (used while it stalks), "run"/"sprint"
+// (used while it hunts you), "attack"/"hit"/"slash" (played when it catches
+// you), "idle" as fallback. Works with Mixamo/Rigify naming out of the box.
 function attachCustomModels() {
   tryLoadGlb('assets/monster.glb', gltf => {
     if (!monster) return;
@@ -552,10 +555,7 @@ function attachCustomModels() {
     const parts = monster.group.userData.parts;
     Object.values(parts).forEach(p => { p.visible = false; });
     monster.group.add(model);
-    if (gltf.animations && gltf.animations.length) {
-      monster.mixer = new THREE.AnimationMixer(model);
-      monster.mixer.clipAction(gltf.animations[0]).play();
-    }
+    monster.anim = setupMonsterAnimations(gltf, model);
     console.log('Custom monster model loaded from assets/monster.glb');
   });
 
@@ -571,6 +571,45 @@ function attachCustomModels() {
     });
     console.log('Custom fuse model loaded from assets/fuse.glb');
   });
+}
+
+function setupMonsterAnimations(gltf, model) {
+  if (!gltf.animations || !gltf.animations.length) return null;
+  const mixer = new THREE.AnimationMixer(model);
+  const find = (...names) => gltf.animations.find(c => {
+    const n = c.name.toLowerCase();
+    return names.some(x => n.includes(x));
+  });
+  const clips = {
+    idle: find('idle', 'breath'),
+    walk: find('walk', 'stalking', 'sneak', 'creep') || gltf.animations[0],
+    run: find('run', 'sprint', 'chase', 'fast'),
+    attack: find('attack', 'hit', 'slash', 'strike', 'bite')
+  };
+  const actions = {};
+  let current = null;
+  Object.entries(clips).forEach(([key, clip]) => {
+    if (!clip) return;
+    const action = mixer.clipAction(clip);
+    actions[key] = action;
+    if (!current && key !== 'attack') {
+      action.play();
+      current = key;
+    }
+  });
+  return current ? { mixer, actions, current } : null;
+}
+
+function setMonsterAnim(name) {
+  const anim = monster && monster.anim;
+  if (!anim || !anim.actions[name] || anim.current === name) return;
+  const next = anim.actions[name];
+  const prev = anim.actions[anim.current];
+  next.reset();
+  if (prev) next.crossFadeFrom(prev, 0.25, false);
+  else next.fadeIn(0.25);
+  next.play();
+  anim.current = name;
 }
 
 function makeConcreteTexture() {
@@ -760,6 +799,7 @@ function spawnMonster() {
     speedBase: 3.4,
     animPhase: 0,
     growlTimer: 8,
+    anim: null,
     lastSeenPlayerPos: new THREE.Vector3()
   };
 }
@@ -904,7 +944,7 @@ function updateFlashlight(dt) {
 
 function updateMonster(dt) {
   const m = monster;
-  if (m.mixer) m.mixer.update(dt);
+  if (m.anim) m.anim.mixer.update(dt);
   const distToPlayer = player.pos.distanceTo(m.pos);
 
   m.repathTimer -= dt;
@@ -914,12 +954,14 @@ function updateMonster(dt) {
   if (seesPlayer) {
     if (m.state !== 'hunt') {
       m.state = 'hunt';
+      setMonsterAnim('run');
       AudioEngine.growl(0.35);
       showHint('IT SEES YOU — RUN.');
     }
     m.lastSeenPlayerPos.copy(player.pos);
   } else if (m.state === 'hunt' && m.pos.distanceTo(m.lastSeenPlayerPos) < 2) {
     m.state = 'stalk';
+    setMonsterAnim('walk');
   }
 
   // repath
@@ -980,7 +1022,7 @@ function updateMonster(dt) {
 
 function idleMonster(dt) {
   // subtle sway on death screen behind overlay
-  if (monster.mixer) monster.mixer.update(dt);
+  if (monster.anim) monster.anim.mixer.update(dt);
   monster.group.userData.parts.head.rotation.z = Math.sin(performance.now()/300)*0.2;
 }
 
@@ -1037,6 +1079,7 @@ function showHint(text) {
 function killPlayer() {
   if (gameOver || won) return;
   gameOver = true;
+  setMonsterAnim('attack');
   AudioEngine.scream();
   document.exitPointerLock();
 

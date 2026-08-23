@@ -30,8 +30,22 @@ You can replace the built-in monster and fuse with your own GLB models:
 
 1. In the game folder, create a folder named `assets`.
 2. Put your model inside it and name it exactly:
-   - `assets/monster.glb` — replaces the creature (best around human height; it will be auto-resized to ~2.2 units tall; the model should face **+Z**; if the file contains an animation, the first one plays automatically)
+   - `assets/monster.glb` — replaces the creature (best around human height; it will be auto-resized to ~2.2 units tall; the model should face **+Z**)
    - `assets/fuse.glb` — replaces the collectible fuses
 3. Run the game through a local server (`python3 -m http.server 8080`, then open http://localhost:8080). Browsers block loading model files when you just double-click `index.html`.
 
+### Animations
+
+If your monster `.glb` contains animation clips, they are detected automatically by clip name (case doesn't matter):
+
+| The game plays... | ...when it finds a clip named like | Monster state |
+|---|---|---|
+| **Walk** | `walk`, `stalking`, `sneak`, `creep` | roaming / searching |
+| **Run** | `run`, `sprint`, `chase`, `fast` | actively chasing you |
+| **Attack** | `attack`, `hit`, `slash`, `strike`, `bite` | catching you |
+| **Idle** | `idle`, `breath` | fallback |
+
+Mixamo and Blender-exported naming works as-is. If none match, the first clip in the file is used for movement. Transitions between states are crossfaded automatically.
+
 If a file is missing or broken, the game silently keeps using its built-in models.
+
