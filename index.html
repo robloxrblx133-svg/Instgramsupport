@@ -584,7 +584,9 @@ function setupMonsterAnimations(gltf, model) {
     idle: find('idle', 'breath'),
     walk: find('walk', 'stalking', 'sneak', 'creep') || gltf.animations[0],
     run: find('run', 'sprint', 'chase', 'fast'),
-    attack: find('attack', 'hit', 'slash', 'strike', 'bite')
+    attack: find('attack', 'hit', 'slash', 'strike', 'bite'),
+    search: find('search', 'look', 'inspect', 'scan', 'prowl'),
+    scream: find('scream', 'roar', 'growl', 'taunt', 'shout', 'yell')
   };
   const actions = {};
   let current = null;
@@ -600,16 +602,35 @@ function setupMonsterAnimations(gltf, model) {
   return current ? { mixer, actions, current } : null;
 }
 
-function setMonsterAnim(name) {
+function setMonsterAnim(name, opts = {}) {
   const anim = monster && monster.anim;
   if (!anim || !anim.actions[name] || anim.current === name) return;
   const next = anim.actions[name];
   const prev = anim.actions[anim.current];
   next.reset();
+  if (opts.once) {
+    next.setLoop(THREE.LoopOnce, 1);
+    next.clampWhenFinished = false;
+  }
   if (prev) next.crossFadeFrom(prev, 0.25, false);
   else next.fadeIn(0.25);
   next.play();
   anim.current = name;
+  if (opts.once) {
+    const dur = next.getClip().duration / (next.timeScale || 1);
+    anim.oneShotUntil = performance.now() / 1000 + dur;
+    anim.resumeTo = opts.resumeTo || (monster.state === 'hunt' ? 'run' : 'walk');
+  }
+}
+
+function updateMonsterAnim(dt) {
+  const anim = monster && monster.anim;
+  if (!anim) return;
+  anim.mixer.update(dt);
+  if (anim.oneShotUntil && performance.now() / 1000 > anim.oneShotUntil) {
+    anim.oneShotUntil = 0;
+    setMonsterAnim(anim.resumeTo || 'walk');
+  }
 }
 
 function makeConcreteTexture() {
@@ -944,7 +965,7 @@ function updateFlashlight(dt) {
 
 function updateMonster(dt) {
   const m = monster;
-  if (m.anim) m.anim.mixer.update(dt);
+  updateMonsterAnim(dt);
   const distToPlayer = player.pos.distanceTo(m.pos);
 
   m.repathTimer -= dt;
@@ -961,7 +982,9 @@ function updateMonster(dt) {
     m.lastSeenPlayerPos.copy(player.pos);
   } else if (m.state === 'hunt' && m.pos.distanceTo(m.lastSeenPlayerPos) < 2) {
     m.state = 'stalk';
-    setMonsterAnim('walk');
+    // lost you — search around, then go back to walking
+    if (m.anim && m.anim.actions.search) setMonsterAnim('search', { once: true, resumeTo: 'walk' });
+    else setMonsterAnim('walk');
   }
 
   // repath
@@ -1014,6 +1037,9 @@ function updateMonster(dt) {
     const vol = Math.max(0.04, 0.4 - distToPlayer / 60);
     AudioEngine.growl(vol);
     if (Math.random() < 0.4) setTimeout(() => AudioEngine.whisper(), 800);
+    // occasional taunting roar while it prowls
+    if (m.state === 'stalk' && m.anim && m.anim.actions.scream && !m.anim.oneShotUntil && Math.random() < 0.45)
+      setMonsterAnim('scream', { once: true, resumeTo: 'walk' });
   }
 
   // catch!
@@ -1022,7 +1048,7 @@ function updateMonster(dt) {
 
 function idleMonster(dt) {
   // subtle sway on death screen behind overlay
-  if (monster.anim) monster.anim.mixer.update(dt);
+  updateMonsterAnim(dt);
   monster.group.userData.parts.head.rotation.z = Math.sin(performance.now()/300)*0.2;
 }
 
@@ -1079,7 +1105,7 @@ function showHint(text) {
 function killPlayer() {
   if (gameOver || won) return;
   gameOver = true;
-  setMonsterAnim('attack');
+  setMonsterAnim('attack', { once: true, resumeTo: 'walk' });
   AudioEngine.scream();
   document.exitPointerLock();
 

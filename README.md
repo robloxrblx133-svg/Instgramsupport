@@ -42,10 +42,12 @@ If your monster `.glb` contains animation clips, they are detected automatically
 |---|---|---|
 | **Walk** | `walk`, `stalking`, `sneak`, `creep` | roaming / searching |
 | **Run** | `run`, `sprint`, `chase`, `fast` | actively chasing you |
-| **Attack** | `attack`, `hit`, `slash`, `strike`, `bite` | catching you |
+| **Attack** | `attack`, `hit`, `slash`, `strike`, `bite` | catching you (plays once) |
+| **Search** | `search`, `look`, `inspect`, `scan`, `prowl` | lost sight of you (plays once) |
+| **Scream** | `scream`, `roar`, `growl`, `taunt`, `shout`, `yell` | random creepy taunts while it prowls (plays once) |
 | **Idle** | `idle`, `breath` | fallback |
 
-Mixamo and Blender-exported naming works as-is. If none match, the first clip in the file is used for movement. Transitions between states are crossfaded automatically.
+You can include any subset — e.g. just walk+run+attack is fine; missing clips are skipped gracefully. One-shot clips (attack/search/scream) play through once, then automatically return to the movement animation. Transitions are crossfaded.
 
 If a file is missing or broken, the game silently keeps using its built-in models.
 
