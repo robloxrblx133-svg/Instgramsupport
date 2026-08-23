@@ -120,6 +120,7 @@
 </div>
 
 <script src="https://unpkg.com/three@0.128.0/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 <script>
 (function () {
 'use strict';
@@ -517,6 +518,59 @@ function buildWorld() {
   placeEntities();
   spawnMonster();
   setupExitDoor();
+  attachCustomModels();
+}
+
+// ============ CUSTOM MODEL LOADING (assets/*.glb) ============
+function tryLoadGlb(url, onLoaded) {
+  if (!window.THREE || !THREE.GLTFLoader) return;
+  new THREE.GLTFLoader().load(
+    url,
+    gltf => { try { onLoaded(gltf); } catch (err) { console.warn('Custom model error:', err); } },
+    undefined,
+    () => {} // missing file -> keep built-in model
+  );
+}
+
+function normalizeModel(model, targetHeight) {
+  const box = new THREE.Box3().setFromObject(model);
+  const size = box.getSize(new THREE.Vector3());
+  model.scale.setScalar(targetHeight / Math.max(size.y, 0.0001));
+  box.setFromObject(model);
+  const center = box.getCenter(new THREE.Vector3());
+  model.position.set(-center.x, -box.min.y, -center.z);
+  return box;
+}
+
+// Drop a file at assets/monster.glb to replace the creature.
+// Model should face +Z. If it has an animation, the first clip plays automatically.
+function attachCustomModels() {
+  tryLoadGlb('assets/monster.glb', gltf => {
+    if (!monster) return;
+    const model = gltf.scene;
+    normalizeModel(model, 2.2);
+    const parts = monster.group.userData.parts;
+    Object.values(parts).forEach(p => { p.visible = false; });
+    monster.group.add(model);
+    if (gltf.animations && gltf.animations.length) {
+      monster.mixer = new THREE.AnimationMixer(model);
+      monster.mixer.clipAction(gltf.animations[0]).play();
+    }
+    console.log('Custom monster model loaded from assets/monster.glb');
+  });
+
+  tryLoadGlb('assets/fuse.glb', gltf => {
+    const tmpl = gltf.scene;
+    normalizeModel(tmpl, 0.55);
+    tmpl.position.y += 0.28;
+    fuses.forEach(f => {
+      for (let i = f.children.length - 1; i >= 0; i--) {
+        if (!f.children[i].isLight) f.remove(f.children[i]);
+      }
+      f.add(tmpl.clone());
+    });
+    console.log('Custom fuse model loaded from assets/fuse.glb');
+  });
 }
 
 function makeConcreteTexture() {
@@ -850,6 +904,7 @@ function updateFlashlight(dt) {
 
 function updateMonster(dt) {
   const m = monster;
+  if (m.mixer) m.mixer.update(dt);
   const distToPlayer = player.pos.distanceTo(m.pos);
 
   m.repathTimer -= dt;
@@ -925,6 +980,7 @@ function updateMonster(dt) {
 
 function idleMonster(dt) {
   // subtle sway on death screen behind overlay
+  if (monster.mixer) monster.mixer.update(dt);
   monster.group.userData.parts.head.rotation.z = Math.sin(performance.now()/300)*0.2;
 }
 
